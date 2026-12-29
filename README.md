@@ -22,7 +22,7 @@
 - **Presets:** Calm, Breeze, Sandstorm and Still
 - **Export:** PNG (2× and 4×), SVG and WebM video
 - **Private:** your pictures are processed in your browser and never uploaded
-
+- **[✨ Try the live demo](https://zykrave.github.io/glyph-portrait/)**
 ## Quick start
 
 No install and no build step.
