@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Glyph Portrait</title>
+    <meta
+      name="description"
+      content="Transform any photograph locally in your browser into an adaptive portrait rendered with tens of thousands of WebGL2 letter and number particles."
+    />
+    <meta property="og:title" content="Glyph Portrait" />
+    <meta
+      property="og:description"
+      content="Transform any photograph locally in your browser into an adaptive portrait rendered with tens of thousands of WebGL2 letter and number particles."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Artwork Viewport -->
+      <main id="stage" class="stage" aria-label="Particle portrait canvas">
+        <div id="canvas-backdrop" class="canvas-backdrop" data-bg-mode="black">
+          <canvas
+            id="gl-canvas"
+            class="gl-canvas"
+            data-testid="portrait-canvas"
+            aria-label="Interactive WebGL2 typographic portrait"
+          ></canvas>
+        </div>
+
+        <!-- Subtle floating title and live readout -->
+        <header class="hud-top">
+          <div class="hud-brand">
+            <h1 class="brand-title">Glyph Portrait</h1>
+            <div class="hud-metrics" aria-live="polite">
+              <span id="metric-particles" class="metric-value">— particles</span>
+              <span class="metric-sep" aria-hidden="true">·</span>
+              <span id="metric-fps" class="metric-value">— fps</span>
+            </div>
+          </div>
+
+          <div class="hud-actions" role="toolbar" aria-label="Quick actions">
+            <button
+              type="button"
+              id="btn-replay"
+              class="icon-btn"
+              title="Replay formation animation (R)"
+              aria-label="Replay animation"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span class="btn-label-desktop">Replay</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-still"
+              class="icon-btn"
+              aria-pressed="false"
+              title="Toggle still image mode (S)"
+              aria-label="Still image"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+              <span class="btn-label-desktop">Still</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-toggle-panel"
+              class="icon-btn icon-btn-accent"
+              aria-expanded="true"
+              aria-controls="control-panel"
+              title="Toggle controls panel (C)"
+              aria-label="Controls"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="7" x2="20" y2="7" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17" x2="20" y2="17" />
+                <circle cx="9" cy="7" r="2" fill="currentColor" />
+                <circle cx="15" cy="12" r="2" fill="currentColor" />
+                <circle cx="10" cy="17" r="2" fill="currentColor" />
+              </svg>
+              <span class="btn-label-desktop">Controls</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Minimal hint that fades after first interaction or while still -->
+        <p id="stage-hint" class="stage-hint" aria-hidden="true">
+          Swipe to part sand · Click for ripple · Hold to swirl
+        </p>
+
+        <!-- Drag & Drop Overlay -->
+        <div id="drop-overlay" class="drop-overlay" hidden aria-hidden="true">
+          <div class="drop-card">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <p class="drop-title">Drop portrait image</p>
+            <p class="drop-sub">JPG, PNG, or WebP · Processed locally on your device</p>
+          </div>
+        </div>
+
+        <!-- Alert / Error Toast -->
+        <div id="notice-banner" class="notice-banner" role="alert" hidden>
+          <span id="notice-text" class="notice-text"></span>
+          <button type="button" id="notice-close" class="notice-close" aria-label="Dismiss message">×</button>
+        </div>
+
+        <!-- Fallback when WebGL2 is unavailable or context is lost -->
+        <div id="webgl-fallback" class="webgl-fallback" role="alert" hidden>
+          <div class="fallback-card">
+            <h2 id="fallback-title" class="fallback-title">WebGL2 Unavailable</h2>
+            <p id="fallback-body" class="fallback-body">
+              This app renders particle portraits directly on your GPU using WebGL2. Please try a modern browser or enable hardware acceleration.
+            </p>
+            <button type="button" id="fallback-retry" class="btn-secondary" hidden>Reload Renderer</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Collapsible Controls Panel (Sidebar on Desktop, Bottom Sheet on Mobile) -->
+      <aside id="control-panel" class="control-panel" aria-label="Portrait controls">
+        <!-- Mobile drag handle / sheet header -->
+        <div class="panel-header">
+          <button
+            type="button"
+            id="sheet-handle"
+            class="sheet-handle"
+            aria-label="Expand or collapse controls sheet"
+            aria-expanded="true"
+          >
+            <span class="handle-bar" aria-hidden="true"></span>
+          </button>
+          <div class="panel-title-row">
+            <h2 class="panel-heading">Controls</h2>
+            <button
+              type="button"
+              id="btn-close-panel"
+              class="panel-close-btn"
+              aria-label="Collapse controls panel"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-scroll">
+          <!-- Source Image -->
+          <section class="panel-section" aria-label="Source image">
+            <div class="section-head">
+              <span class="section-title">Image</span>
+              <span id="image-meta" class="section-meta">Sample artwork</span>
+            </div>
+
+            <div class="source-actions">
+              <label for="file-input" class="btn-primary upload-label">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>Upload Image</span>
+              </label>
+              <input
+                id="file-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                class="sr-only"
+              />
+              <button type="button" id="btn-sample" class="btn-ghost" title="Load sample studio portrait">
+                Sample
+              </button>
+            </div>
+            <p class="field-hint">Drag &amp; drop, browse, or paste (Ctrl/Cmd+V). Never leaves your browser.</p>
+          </section>
+
+          <hr class="panel-divider" />
+
+          <!-- Typography & Density -->
+          <section class="panel-section" aria-label="Particles and characters">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-count" class="control-label">Particles</label>
+                <output id="out-count" for="slider-count" class="control-value">40,000</output>
+              </div>
+              <input
+                id="slider-count"
+                type="range"
+                min="5000"
+                max="200000"
+                step="1000"
+                value="40000"
+                class="slider"
+              />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-size" class="control-label">Character size</label>
+                <output id="out-size" for="slider-size" class="control-value">1.00×</output>
+              </div>
+              <input
+                id="slider-size"
+                type="range"
+                min="0.5"
+                max="2.2"
+                step="0.05"
+                value="1.0"
+                class="slider"
+              />
+            </div>
+
+            <div class="control-group">
+              <span class="control-label">Character set</span>
+              <div class="segmented-grid segmented-5" role="group" aria-label="Character set">
+                <button type="button" class="seg-btn active" data-charset="mixed">Mixed</button>
+                <button type="button" class="seg-btn" data-charset="letters">Letters</button>
+                <button type="button" class="seg-btn" data-charset="numbers">0–9</button>
+                <button type="button" class="seg-btn" data-charset="binary">0/1</button>
+                <button type="button" class="seg-btn" data-charset="custom">Custom</button>
+              </div>
+            </div>
+
+            <div id="custom-charset-wrap" class="control-group" hidden>
+              <label for="input-custom-chars" class="control-label">Custom text</label>
+              <input
+                id="input-custom-chars"
+                type="text"
+                class="text-input"
+                maxlength="128"
+                value="PORTRAIT0123456789"
+                placeholder="Type letters, numbers, or words"
+              />
+            </div>
+          </section>
+
+          <hr class="panel-divider" />
+
+          <!-- Tone & Analysis -->
+          <section class="panel-section" aria-label="Tone and detail">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-edge" class="control-label">Edge detail</label>
+                <output id="out-edge" for="slider-edge" class="control-value">65%</output>
+              </div>
+              <input
+                id="slider-edge"
+                type="range"
+                min="0"
+                max="150"
+                step="5"
+                value="65"
+                class="slider"
+              />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-contrast" class="control-label">Contrast</label>
+                <output id="out-contrast" for="slider-contrast" class="control-value">+10</output>
+              </div>
+              <input
+                id="slider-contrast"
+                type="range"
+                min="-50"
+                max="80"
+                step="2"
+                value="10"
+                class="slider"
+              />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-brightness" class="control-label">Brightness</label>
+                <output id="out-brightness" for="slider-brightness" class="control-value">0</output>
+              </div>
+              <input
+                id="slider-brightness"
+                type="range"
+                min="-50"
+                max="50"
+                step="2"
+                value="0"
+                class="slider"
+              />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-bg-remove" class="control-label">Remove background</label>
+                <output id="out-bg-remove" for="slider-bg-remove" class="control-value">Off</output>
+              </div>
+              <input
+                id="slider-bg-remove"
+                type="range"
+                min="0"
+                max="60"
+                step="1"
+                value="0"
+                class="slider"
+              />
+            </div>
+          </section>
+
+          <hr class="panel-divider" />
+
+          <!-- Color & Backdrop -->
+          <section class="panel-section" aria-label="Color and background">
+            <div class="control-group">
+              <span class="control-label">Color mode</span>
+              <div class="segmented-grid segmented-2" role="group" aria-label="Color mode">
+                <button type="button" class="seg-btn active" data-color="original">Original</button>
+                <button type="button" class="seg-btn" data-color="grayscale">Grayscale</button>
+                <button type="button" class="seg-btn" data-color="matrix">Green Matrix</button>
+                <button type="button" class="seg-btn" data-color="custom">Single Color</button>
+              </div>
+            </div>
+
+            <div id="custom-color-wrap" class="color-row" hidden>
+              <label for="input-custom-color" class="control-label">Glyph color</label>
+              <div class="color-picker-wrap">
+                <input id="input-custom-color" type="color" value="#e8d2a6" class="color-input" />
+                <span id="out-custom-color" class="control-value">#e8d2a6</span>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label">Background</span>
+              <div class="segmented-grid segmented-4" role="group" aria-label="Background">
+                <button type="button" class="seg-btn active" data-bg="black">Black</button>
+                <button type="button" class="seg-btn" data-bg="white">White</button>
+                <button type="button" class="seg-btn" data-bg="custom">Custom</button>
+                <button type="button" class="seg-btn" data-bg="transparent">Clear</button>
+              </div>
+            </div>
+
+            <div id="custom-bg-wrap" class="color-row" hidden>
+              <label for="input-custom-bg" class="control-label">Backdrop color</label>
+              <div class="color-picker-wrap">
+                <input id="input-custom-bg" type="color" value="#151921" class="color-input" />
+                <span id="out-custom-bg" class="control-value">#151921</span>
+              </div>
+            </div>
+          </section>
+
+          <hr class="panel-divider" />
+
+          <!-- Motion Physics -->
+          <section class="panel-section" aria-label="Motion settings">
+            <div class="section-head">
+              <span class="section-title">Motion</span>
+              <span id="motion-preset-label" class="section-meta">Calm</span>
+            </div>
+
+            <div class="segmented-grid segmented-4" role="group" aria-label="Motion presets">
+              <button type="button" class="seg-btn active" data-motion-preset="calm">Calm</button>
+              <button type="button" class="seg-btn" data-motion-preset="breeze">Breeze</button>
+              <button type="button" class="seg-btn" data-motion-preset="sandstorm">Sandstorm</button>
+              <button type="button" class="seg-btn" data-motion-preset="still">Still</button>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-wind-strength" class="control-label">Wind strength</label>
+                <output id="out-wind-strength" for="slider-wind-strength" class="control-value">18%</output>
+              </div>
+              <input id="slider-wind-strength" type="range" min="0" max="100" step="2" value="18" class="slider" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-wind-speed" class="control-label">Wind speed</label>
+                <output id="out-wind-speed" for="slider-wind-speed" class="control-value">28%</output>
+              </div>
+              <input id="slider-wind-speed" type="range" min="0" max="100" step="2" value="28" class="slider" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-wind-dir" class="control-label">Wind direction</label>
+                <output id="out-wind-dir" for="slider-wind-dir" class="control-value">20°</output>
+              </div>
+              <input id="slider-wind-dir" type="range" min="0" max="360" step="5" value="20" class="slider" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-touch-radius" class="control-label">Touch radius</label>
+                <output id="out-touch-radius" for="slider-touch-radius" class="control-value">100%</output>
+              </div>
+              <input id="slider-touch-radius" type="range" min="40" max="220" step="5" value="100" class="slider" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-scatter-strength" class="control-label">Scatter strength</label>
+                <output id="out-scatter-strength" for="slider-scatter-strength" class="control-value">100%</output>
+              </div>
+              <input id="slider-scatter-strength" type="range" min="20" max="200" step="5" value="100" class="slider" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="slider-return-speed" class="control-label">Return speed</label>
+                <output id="out-return-speed" for="slider-return-speed" class="control-value">95%</output>
+              </div>
+              <input id="slider-return-speed" type="range" min="25" max="200" step="5" value="95" class="slider" />
+            </div>
+
+            <div class="export-grid">
+              <button type="button" id="btn-scatter" class="btn-secondary">Scatter</button>
+              <button type="button" id="btn-reset-motion" class="btn-ghost">Reset motion</button>
+            </div>
+          </section>
+
+          <hr class="panel-divider" />
+
+          <!-- Export -->
+          <section class="panel-section" aria-label="Export artwork">
+            <div class="section-head">
+              <span class="section-title">Export</span>
+              <span id="export-status" class="section-meta" aria-live="polite"></span>
+            </div>
+
+            <div class="export-grid">
+              <button type="button" id="btn-export-png2" class="btn-secondary">PNG 2×</button>
+              <button type="button" id="btn-export-png4" class="btn-secondary">PNG 4×</button>
+              <button type="button" id="btn-export-svg" class="btn-secondary">SVG Vector</button>
+              <button type="button" id="btn-export-webm" class="btn-secondary">Record WebM</button>
+            </div>
+            <p id="webm-note" class="field-hint" hidden>
+              WebM recording is not supported in this browser.
+            </p>
+          </section>
+
+          <div class="panel-footer">
+            <button type="button" id="btn-reset" class="btn-link">Reset defaults</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- SVG Size Warning Modal -->
+    <dialog id="svg-dialog" class="modal-dialog" aria-labelledby="svg-dialog-title">
+      <div class="modal-body">
+        <h3 id="svg-dialog-title" class="modal-title">Large SVG Export</h3>
+        <p id="svg-dialog-text" class="modal-text"></p>
+        <div class="modal-actions">
+          <button type="button" id="svg-cancel" class="btn-ghost">Cancel</button>
+          <button type="button" id="svg-confirm" class="btn-primary">Download SVG</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- No build step, no frameworks, no external dependencies -->
+    <script src="js/sample-portrait.js"></script>
+    <script src="js/core.js"></script>
+    <script src="js/atlas.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/export.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>

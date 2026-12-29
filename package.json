@@ -1,0 +1,9 @@
+{
+  "name": "glyph-portrait",
+  "version": "1.0.0",
+  "description": "Turn any picture into an animated portrait made of letter and number particles.",
+  "author": "Zykrave (https://github.com/Zykrave)",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "private": true,
+  "scripts": { "test": "node --test tests/*.cjs" }
+}
